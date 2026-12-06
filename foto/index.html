@@ -57,6 +57,12 @@ textarea:focus,input:focus{outline:2px solid var(--navy);outline-offset:1px}
 .nm b{display:block;font-size:15.5px;line-height:20px;overflow-wrap:anywhere}
 .nm span{display:block;font-size:12.5px;line-height:17px;color:var(--text-3)}
 .cam{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--gold);color:#1b1b1b}
+.item-h{display:flex;align-items:center;gap:6px;padding-right:12px}
+.item-h .fam{flex:1 1 auto;padding-right:4px}
+.gal{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#eef0f4;color:var(--navy);border:0;cursor:pointer}
+.gal svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button.cam{border:0;cursor:pointer}
+.gal:focus-visible,button.cam:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 .cam svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .thumbs{display:flex;gap:8px;overflow-x:auto;padding:0 12px 12px 64px;scrollbar-width:none}
 .thumbs:empty{display:none}
@@ -134,6 +140,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 </div>
 
 <input type="file" accept="image/*" capture="environment" data-file hidden>
+<input type="file" accept="image/*" data-gallery multiple hidden>
 
 <div class="sheet" data-sheet hidden role="dialog" aria-modal="true" aria-label="Foto">
   <div class="sheet-box">
@@ -145,11 +152,11 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
       <button type="button" class="btn gold" data-share hidden>Bagikan</button>
     </div>
     <div class="row">
-      <button type="button" class="btn" data-replace>Ganti foto</button>
-      <button type="button" class="btn danger" data-delete>Hapus</button>
+      <button type="button" class="btn" data-replace>Ganti: kamera</button>
+      <button type="button" class="btn" data-replace-gal>Ganti: galeri</button>
     </div>
     <div class="row">
-      <button type="button" class="btn" data-more>Tambah foto lain</button>
+      <button type="button" class="btn danger" data-delete>Hapus</button>
       <button type="button" class="btn" data-close>Tutup</button>
     </div>
   </div>
@@ -246,10 +253,11 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   function photosOf(key) { return photos.filter(function (p) { return p.key === key; }).sort(function (a, b) { return a.time - b.time; }); }
 
   var CAM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  var GAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3 3 2.5-2.5L20 18"/></svg>';
   function itemHtml(key, no, title, sub, extra) {
     var ps = photosOf(key);
     var info = (sub ? esc(sub) + " · " : "") + (ps.length ? ps.length + " foto · terakhir " + shortTime(new Date(ps[ps.length - 1].time)) : "belum difoto");
-    return '<li class="item' + (ps.length ? " done" : "") + (extra || "") + '"><button type="button" class="fam" data-cam="' + esc(key) + '"><span class="no">' + no + '</span><span class="nm"><b>' + esc(title) + "</b><span>" + info + '</span></span><span class="cam">' + CAM + '</span></button><div class="thumbs">' +
+    return '<li class="item' + (ps.length ? " done" : "") + (extra || "") + '"><div class="item-h"><button type="button" class="fam" data-cam="' + esc(key) + '"><span class="no">' + no + '</span><span class="nm"><b>' + esc(title) + "</b><span>" + info + '</span></span></button><button type="button" class="gal" data-gal="' + esc(key) + '" aria-label="Pilih dari galeri">' + GAL + '</button><button type="button" class="cam" data-cam="' + esc(key) + '" aria-label="Buka kamera">' + CAM + '</button></div><div class="thumbs">' +
       ps.map(function (p, n) { return '<button type="button" class="thumb" data-photo="' + p.id + '" aria-label="Buka foto ' + (n + 1) + '"><img src="' + p.thumb + '" alt=""><span>' + shortTime(new Date(p.time)) + "</span></button>"; }).join("") + "</div></li>";
   }
   function render() {
@@ -327,7 +335,16 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   // ---------- camera ----------
   var fileInput = $("[data-file]");
   function openCamera(key, replaceId) { shot = { key: key, replace: replaceId || null }; startGps(); fileInput.value = ""; fileInput.click(); }
+  var galInput = $("[data-gallery]");
+  function openGallery(key, replaceId) { shot = { key: key, replace: replaceId || null }; galInput.multiple = !replaceId; galInput.value = ""; galInput.click(); }
+  galInput.addEventListener("change", function () {
+    var files = [].slice.call(galInput.files || []), sh = shot;
+    if (!files.length || !sh) return;
+    if (files.length > 10) { files = files.slice(0, 10); toast("Maksimal 10 foto sekali pilih"); }
+    files.reduce(function (pr, f, i) { return pr.then(function () { return processFile(f, sh.key, null, i === 0 ? sh.replace : null, true); }); }, Promise.resolve());
+  });
   document.addEventListener("click", function (e) {
+    var gb = e.target.closest("[data-gal]"); if (gb) { openGallery(gb.dataset.gal); return; }
     var c = e.target.closest("[data-cam]"); if (c) { openCamera(c.dataset.cam); return; }
     var t = e.target.closest("[data-photo]"); if (t) { var p = photos.find(function (x) { return x.id === t.dataset.photo; }); if (p) openSheet(p); }
   });
@@ -362,45 +379,63 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
   // ---------- location: GPS the camera wrote into the photo, else the phone's live GPS ----------
-  function exifGps(file) {
+  // EXIF of a JPEG: {gps, date}; either may be null
+  function exifInfo(file) {
     return file.slice(0, 256 * 1024).arrayBuffer().then(function (buf) {
       var v = new DataView(buf);
-      if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+      if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return {};
       var off = 2;
       while (off + 10 < v.byteLength) {
-        var marker = v.getUint16(off); if ((marker & 0xFF00) !== 0xFF00) return null;
-        if (marker === 0xFFE1 && v.getUint32(off + 4) === 0x45786966) return tiffGps(v, off + 10);
-        if (marker === 0xFFDA) return null;
+        var marker = v.getUint16(off); if ((marker & 0xFF00) !== 0xFF00) return {};
+        if (marker === 0xFFE1 && v.getUint32(off + 4) === 0x45786966) return tiffInfo(v, off + 10);
+        if (marker === 0xFFDA) return {};
         off += 2 + v.getUint16(off + 2);
       }
-      return null;
-    }).catch(function () { return null; });
+      return {};
+    }).catch(function () { return {}; });
   }
-  function tiffGps(v, t) {
+  function exifGps(file) { return exifInfo(file).then(function (x) { return x.gps || null; }); }
+  function tiffInfo(v, t) {
+    var out = { gps: null, date: null };
     try {
       var le = v.getUint16(t) === 0x4949;
       var u16 = function (o) { return v.getUint16(t + o, le); }, u32 = function (o) { return v.getUint32(t + o, le); };
-      var ifd = u32(4), n = u16(ifd), gpsOff = 0, i, e;
-      for (i = 0; i < n; i++) { e = ifd + 2 + i * 12; if (u16(e) === 0x8825) gpsOff = u32(e + 8); }
-      if (!gpsOff) return null;
-      var g = {}, m = u16(gpsOff);
-      for (i = 0; i < m; i++) {
-        e = gpsOff + 2 + i * 12;
-        var tag = u16(e), type = u16(e + 2), cnt = u32(e + 4);
-        if (tag === 1 || tag === 3) g[tag] = String.fromCharCode(v.getUint8(t + e + 8));
-        if ((tag === 2 || tag === 4) && type === 5 && cnt === 3) {
-          var o = u32(e + 8), d = [0, 1, 2].map(function (k) { return u32(o + k * 8) / (u32(o + k * 8 + 4) || 1); });
-          g[tag] = d[0] + d[1] / 60 + d[2] / 3600;
-        }
+      var str = function (o, n) { var r = ""; for (var k = 0; k < n; k++) { var ch = v.getUint8(t + o + k); if (!ch) break; r += String.fromCharCode(ch); } return r; };
+      var ifd = u32(4), n = u16(ifd), gpsOff = 0, exifOff = 0, dt = "", i, e;
+      for (i = 0; i < n; i++) {
+        e = ifd + 2 + i * 12;
+        var tg = u16(e);
+        if (tg === 0x8825) gpsOff = u32(e + 8);
+        if (tg === 0x8769) exifOff = u32(e + 8);
+        if (tg === 0x0132) dt = str(u32(e + 8), 19);
       }
-      if (g[2] == null || g[4] == null || (!g[2] && !g[4])) return null;
-      return { lat: g[2] * (g[1] === "S" ? -1 : 1), lon: g[4] * (g[3] === "W" ? -1 : 1), src: "foto" };
-    } catch (er) { return null; }
+      if (exifOff) {
+        var m2 = u16(exifOff);
+        for (i = 0; i < m2; i++) { e = exifOff + 2 + i * 12; if (u16(e) === 0x9003) dt = str(u32(e + 8), 19); }
+      }
+      var dm = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(dt);
+      if (dm) out.date = new Date(+dm[1], +dm[2] - 1, +dm[3], +dm[4], +dm[5], +dm[6]);
+      if (gpsOff) {
+        var g = {}, m = u16(gpsOff);
+        for (i = 0; i < m; i++) {
+          e = gpsOff + 2 + i * 12;
+          var tag = u16(e), type = u16(e + 2), cnt = u32(e + 4);
+          if (tag === 1 || tag === 3) g[tag] = String.fromCharCode(v.getUint8(t + e + 8));
+          if ((tag === 2 || tag === 4) && type === 5 && cnt === 3) {
+            var o = u32(e + 8), d = [0, 1, 2].map(function (k) { return u32(o + k * 8) / (u32(o + k * 8 + 4) || 1); });
+            g[tag] = d[0] + d[1] / 60 + d[2] / 3600;
+          }
+        }
+        if (g[2] != null && g[4] != null && (g[2] || g[4])) out.gps = { lat: g[2] * (g[1] === "S" ? -1 : 1), lon: g[4] * (g[3] === "W" ? -1 : 1), src: "foto" };
+      }
+    } catch (er) {}
+    return out;
   }
   function fromGps(g) { return { lat: g.lat, lon: g.lon, acc: g.acc, src: "hp" }; }
-  function locate(file) {
+  function locate(file, fromGallery) {
     return exifGps(file).then(function (loc) {
       if (loc) return loc;
+      if (fromGallery) return null;   // the phone's position now is not where an older photo was taken
       if (gps && Date.now() - gps.t < 120000) return fromGps(gps);
       if (!navigator.geolocation) return null;
       // no fresh fix yet: ask once, wait up to 8 s
@@ -425,7 +460,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(x + (c + 2) * cell, y + (r + 2) * cell, cell, cell);
   }
 
-  function stamp(img, ent, when, loc) {
+  function stamp(img, ent, when, loc, gal) {
     var MAX = 1920, k = Math.min(1, MAX / Math.max(img.width, img.height));
     var W = Math.round(img.width * k), H = Math.round(img.height * k);
     var c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -439,7 +474,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     if (ent.addr) det.push(ent.addr);
     if (sls) det.push("SLS " + sls);
     if (ppl || pml) det.push([ppl ? "PPL " + ppl : "", pml ? "PML " + pml : ""].filter(Boolean).join("  ·  "));
-    det.push(stampTime(when));
+    det.push(stampTime(when) + (gal ? " (dari galeri)" : ""));
     det.push(loc ? "Koordinat " + loc.lat.toFixed(6) + ", " + loc.lon.toFixed(6) + (loc.acc ? "  ±" + loc.acc + " m" : "") : "Lokasi tidak terbaca");
     det.forEach(function (t, n) { blocks.push([wrap(ctx, t, tmax, 2.7 * u, n === 0 && ent.addr ? "600" : "500", 2), 1.3, 0]); });
     var plateH = 8.5 * u, padL = 0.9 * u, logoH = plateH - 2 * padL;
@@ -487,19 +522,20 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     return "SPKRT_" + ent.fileTag + "_" + when.getFullYear() + pad(when.getMonth() + 1) + pad(when.getDate()) + "_" + pad(when.getHours()) + pad(when.getMinutes()) + pad(when.getSeconds()) + ".jpg";
   }
 
-  function processFile(file, key, when, replaceId) {
+  function processFile(file, key, when, replaceId, gal) {
     var ent = entry(key); if (!ent) return Promise.resolve();
     $("[data-busy]").hidden = false;
     var canvas, loc = null;
-    return locate(file).then(function (l) { loc = l; return decode(file); }).then(function (img) {
-      canvas = stamp(img, ent, when, loc);
+    var dated = gal ? exifInfo(file).then(function (x) { when = x.date || (file.lastModified ? new Date(file.lastModified) : new Date()); }) : Promise.resolve();
+    return dated.then(function () { return locate(file, gal); }).then(function (l) { loc = l; return decode(file); }).then(function (img) {
+      canvas = stamp(img, ent, when, loc, gal);
       if (img.close) img.close();
       return new Promise(function (ok) { canvas.toBlob(ok, "image/jpeg", 0.88); });
     }).then(function (blob) {
-      var p = { id: replaceId || (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), key: key, title: ent.label, time: when.getTime(), file: fileName(ent, when), blob: blob, thumb: thumbOf(canvas), lat: loc ? loc.lat : null, lon: loc ? loc.lon : null };
+      var p = { id: replaceId || (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), key: key, title: ent.label, time: when.getTime(), file: fileName(ent, when), blob: blob, thumb: thumbOf(canvas), lat: loc ? loc.lat : null, lon: loc ? loc.lon : null, gal: !!gal };
       photos = photos.filter(function (x) { return x.id !== p.id; }).concat([p]);
       render(); openSheet(p);
-      toast(!loc ? "Lokasi tidak terbaca: nyalakan 'Tag lokasi' di aplikasi Kamera" : replaceId ? "Foto diganti" : db ? "Foto tersimpan di halaman" : "Foto siap, tekan Simpan ke HP");
+      toast(!loc ? (gal ? "Foto galeri ini tidak menyimpan lokasi" : "Lokasi tidak terbaca: izinkan lokasi di browser") : replaceId ? "Foto diganti" : db ? "Foto tersimpan di halaman" : "Foto siap, tekan Simpan ke HP");
       return putPhoto(p);
     }).catch(function (e) { toast("Gagal memproses foto, coba lagi"); console.error(e); })
       .then(function () { $("[data-busy]").hidden = true; });
@@ -550,7 +586,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     if (cur) navigator.share({ files: [new File([cur.blob], cur.file, { type: "image/jpeg" })], title: cur.file }).catch(function () {});
   });
   $("[data-replace]").addEventListener("click", function () { if (cur) openCamera(cur.key, cur.id); });
-  $("[data-more]").addEventListener("click", function () { if (cur) openCamera(cur.key); });
+  $("[data-replace-gal]").addEventListener("click", function () { if (cur) openGallery(cur.key, cur.id); });
   delBtn.addEventListener("click", function () {
     if (!cur) return;
     if (!delBtn.dataset.sure) { delBtn.dataset.sure = "1"; delBtn.textContent = "Yakin hapus? Ketuk lagi"; setTimeout(resetDelete, 4000); return; }
@@ -696,7 +732,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     });
   });
 
-  window.__fotoTest = { importCode: importCode, exifGps: exifGps, makePdf: makePdf, layout: layout, processFile: processFile, photos: function () { return photos; }, state: function () { return state; }, reload: function () { return boot(); } };
+  window.__fotoTest = { exifInfo: exifInfo, importCode: importCode, exifGps: exifGps, makePdf: makePdf, layout: layout, processFile: processFile, photos: function () { return photos; }, state: function () { return state; }, reload: function () { return boot(); } };
   render();
   function boot() {
     return openDb().then(function (d) {
