@@ -104,7 +104,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 
   <section class="card" data-setup hidden>
     <h2>Daftar keluarga</h2>
-    <p>Satu baris satu keluarga. Boleh tambah alamat setelah tanda | (garis tegak). Urutan baris jadi nomor keluarga (maks 30).</p>
+    <p>Tempel link isi data dari PML di sini, atau ketik satu baris satu keluarga (boleh tambah alamat setelah tanda |). Urutan baris jadi nomor keluarga (maks 30).</p>
     <textarea data-names placeholder="Contoh:&#10;Budi Santoso / Siti | Perum GSP Blok A 1&#10;Ahmad Yani"></textarea>
     <div class="row"><button type="button" class="btn primary" data-save-names>Simpan daftar</button><button type="button" class="btn" data-cancel-names hidden>Batal</button></div>
     <p class="small">Nama dan foto hanya disimpan di HP ini. Tidak dikirim ke mana pun.</p>
@@ -182,9 +182,11 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   var DEFAULTS = /*__DEFAULTS__*/{ fams: [], sls: "", ppl: "", pml: "" };
   var $ = function (s) { return document.querySelector(s); };
   var state = load();
-  (function importFromLink() {
-    var m = /^#isi=([A-Za-z0-9_-]+)$/.exec(location.hash);
-    if (!m) return;
+  // fill the list and settings from a code made for this SLS: "#isi-<base64url JSON>" in the link,
+  // or the whole link / code pasted into the list box. The part after # never reaches a server.
+  function importCode(text) {
+    var m = /isi[=\-:]?([A-Za-z0-9_-]{40,})/.exec(text || "") || /^\s*#?([A-Za-z0-9_-]{200,})\s*$/.exec(text || "");
+    if (!m) return -1;
     try {
       var b = m[1].replace(/-/g, "+").replace(/_/g, "/"); while (b.length % 4) b += "=";
       var bin = atob(b), bytes = new Uint8Array(bin.length);
@@ -193,10 +195,16 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
       if (Array.isArray(d.fams) && d.fams.length) state.fams = d.fams.slice(0, 30).map(function (x) { return { name: String(x.name || "").trim(), addr: String(x.addr || "").trim() }; }).filter(function (x) { return x.name; });
       ["sls", "ppl", "pml", "rt", "kegiatan"].forEach(function (k) { if (typeof d[k] === "string" && d[k]) state[k] = d[k]; });
       save();
-      setTimeout(function () { toast(state.fams.length + " keluarga dan pengaturan terisi"); }, 300);
-    } catch (e) { setTimeout(function () { toast("Link isi data rusak"); }, 300); }
+      return state.fams.length;
+    } catch (e) { return 0; }
+  }
+  (function importFromLink() {
+    if (!/isi|^#[A-Za-z0-9_-]{200,}$/.test(location.hash)) return;
+    var n = importCode(location.hash);
+    setTimeout(function () { toast(n > 0 ? n + " keluarga dan pengaturan terisi" : "Link belum lengkap. Salin seluruh pesan link, lalu tempel di kotak Daftar keluarga"); }, 300);
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   })();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   var photos = [];            // {id, key, title, time, file, blob, thumb}
   var db = null;              // IndexedDB, or null when this page cannot keep files
   var cur = null;             // photo shown in the sheet
@@ -264,6 +272,9 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
     }).filter(function (x) { return x.name; }).slice(0, 30);
   }
   $("[data-save-names]").addEventListener("click", function () {
+    var code = importCode($("[data-names]").value);
+    if (code > 0) { render.editing = false; render(); toast(code + " keluarga dan pengaturan terisi"); return; }
+    if (code === 0) { toast("Kode isi data rusak, salin ulang seluruh link"); return; }
     var names = parseNames($("[data-names]").value);
     if (!names.length) { toast("Daftarnya masih kosong"); return; }
     state.fams = names; save(); render.editing = false; render();
@@ -521,12 +532,19 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   }
   var dl = null;
   if (window.claude && window.claude.use) window.claude.use("downloads").then(function (d) { dl = d; }).catch(function () {});
+  var IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function saveBlob(blob, name, type, done) {
+    if (dl) { dl.save({ filename: name, data: blob }).then(function () { toast(done); }).catch(function () { toast("Simpan dibatalkan"); }); return; }
+    if (IOS && navigator.canShare) {
+      var f = new File([blob], name, { type: type });
+      try { if (navigator.canShare({ files: [f] })) { navigator.share({ files: [f] }).catch(function () {}); return; } } catch (e) {}
+    }
+    var u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    toast(done);
+  }
   $("[data-download]").addEventListener("click", function () {
-    if (!cur) return;
-    var p = cur;
-    if (dl) { dl.save({ filename: p.file, data: p.blob }).then(function () { toast("Tersimpan: " + p.file); }).catch(function () { toast("Simpan dibatalkan"); }); return; }
-    var a = document.createElement("a"); a.href = curUrl; a.download = p.file; document.body.appendChild(a); a.click(); a.remove();
-    toast("Tersimpan: " + p.file);
+    if (cur) saveBlob(cur.blob, cur.file, "image/jpeg", "Tersimpan: " + cur.file);
   });
   $("[data-share]").addEventListener("click", function () {
     if (cur) navigator.share({ files: [new File([cur.blob], cur.file, { type: "image/jpeg" })], title: cur.file }).catch(function () {});
@@ -674,14 +692,11 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
   $("[data-make-pdf]").addEventListener("click", function () {
     makePdf().then(function (r) {
       if (!r) return;
-      if (dl) { dl.save({ filename: r.name, data: r.blob }).then(function () { toast("PDF tersimpan: " + r.pages + " halaman"); }).catch(function () { toast("Simpan dibatalkan"); }); return; }
-      var u = URL.createObjectURL(r.blob), a = document.createElement("a"); a.href = u; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
-      toast("PDF tersimpan: " + r.pages + " halaman");
+      saveBlob(r.blob, r.name, "application/pdf", "PDF tersimpan: " + r.pages + " halaman");
     });
   });
 
-  window.__fotoTest = { exifGps: exifGps, makePdf: makePdf, layout: layout, processFile: processFile, photos: function () { return photos; }, state: function () { return state; }, reload: function () { return boot(); } };
+  window.__fotoTest = { importCode: importCode, exifGps: exifGps, makePdf: makePdf, layout: layout, processFile: processFile, photos: function () { return photos; }, state: function () { return state; }, reload: function () { return boot(); } };
   render();
   function boot() {
     return openDb().then(function (d) {
